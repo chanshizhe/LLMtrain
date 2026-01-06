@@ -7,9 +7,11 @@ from torch.nn import functional as F
 
 batch_size = 32
 block_size = 8
-max_iters = 10000
-eval_interval = 1000
+max_iters = 3000
+eval_interval = 300
 learning_rate = 1e-2
+n_embed = 32
+dropout = 0.2
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 
 torch.manual_seed(1337)
@@ -57,10 +59,20 @@ def estimate_loss():
 class BigramLanguageModel(nn.Module):
     def __init__(self, vocab_size):
         super().__init__()
-        self.token_embedding_table = nn.Embedding(vocab_size, vocab_size)
+        self.token_embedding_table = nn.Embedding(vocab_size, n_embed)
+        self.position_embedding_table = nn.Embedding(block_size, n_embed)
+
+        self.ln = nn.LayerNorm(n_embed)
+        self.dropout = nn.Dropout(dropout)
+        self.lm_head = nn.Linear(n_embed, vocab_size)
 
     def forward(self, idx, targets=None):
-        logits = self.token_embedding_table(idx)
+
+        tok_emb = self.token_embedding_table(idx)
+        pos_emb = self.position_embedding_table(torch.arange(idx.shape[1], device=device))
+        x = self.ln(tok_emb + pos_emb)
+        x = self.dropout(x)
+        logits = self.lm_head(x)
 
         if targets is None:
             loss = None
@@ -70,7 +82,8 @@ class BigramLanguageModel(nn.Module):
 
     def generate(self, idx, max_new_tokens):
         for _ in range(max_new_tokens):
-            logits, loss = self(idx)
+            idx_cond = idx[:, -block_size:]
+            logits, loss = self(idx_cond)
             logits = logits[:, -1, :]
             probs = F.softmax(logits, dim = -1)
             idx_next = torch.multinomial(probs, num_samples=1)
